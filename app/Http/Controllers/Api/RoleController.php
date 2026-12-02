@@ -19,6 +19,25 @@ class RoleController extends Controller
         );
     }
 
+    public function show(Role $role): JsonResponse
+    {
+        return response()->json($role->load('permissions:id,name'));
+    }
+
+    public function assignPermission(Role $role, Permission $permission): JsonResponse
+    {
+        $role->givePermissionTo($permission);
+
+        return response()->json($role->load('permissions:id,name'));
+    }
+
+    public function revokePermission(Role $role, Permission $permission): JsonResponse
+    {
+        $role->revokePermissionTo($permission);
+
+        return response()->json($role->load('permissions:id,name'));
+    }
+
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -88,7 +107,9 @@ class RoleController extends Controller
 
     public function permissions(): JsonResponse
     {
-        return response()->json(Permission::all(['id', 'name']));
+        return response()->json(
+            Permission::where('guard_name', 'sanctum')->get(['id', 'name'])
+        );
     }
 
     public function storePermission(Request $request): JsonResponse
@@ -108,5 +129,12 @@ class RoleController extends Controller
         ]);
 
         return response()->json($permission, 201);
+    }
+
+    public function destroyPermission(Permission $permission): JsonResponse
+    {
+        $permission->delete();
+
+        return response()->json(['message' => 'Permission deleted.']);
     }
 }
