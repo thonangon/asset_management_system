@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\DepartmentController;
 use App\Http\Controllers\Api\DepreciationController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\LocationController;
+use App\Http\Controllers\Api\MaintenenceController;
 use App\Http\Controllers\Api\OccupationController;
 use App\Http\Controllers\Api\OrganizationController;
 use App\Http\Controllers\Api\ReportController;
@@ -41,21 +42,27 @@ Route::middleware(['auth:sanctum', 'permission:' . Permissions::VIEW_USERS->valu
 });
 
 // User management: requires "manage users" permission
-// Route::middleware(['auth:sanctum', 'permission:' . Permissions::MANAGE_USERS->value])->group(function () {
-//     Route::post('/users', [UserController::class, 'store']);
-//     Route::put('/users/{user}/roles', [UserController::class, 'updateRoles']);
-//     Route::post('/users/{user}/permissions', [UserController::class, 'grantPermission']);
-//     Route::delete('/users/{user}', [UserController::class, 'destroy']);
-// });
+Route::middleware(['auth:sanctum', 'permission:' . Permissions::MANAGE_USERS->value])->group(function () {
+    Route::get('/permissions', [RoleController::class, 'permissions']);
+    Route::post('/users', [UserController::class, 'store']);
+    Route::put('/users/{user}/roles', [UserController::class, 'updateRoles']);
+    Route::post('/users/{user}/permissions', [UserController::class, 'grantPermission']);
+    Route::put('/users/{user}/permissions', [UserController::class, 'syncPermissions']);
+    Route::delete('/users/{user}/permissions/{permission}', [UserController::class, 'revokePermission']);
+    Route::delete('/users/{user}', [UserController::class, 'destroy']);
+});
 
 // Role management: restricted to super_admin role
 Route::middleware(['auth:sanctum', 'role:' . Roles::SUPER_ADMIN->value])->group(function () {
     Route::get('/roles', [RoleController::class, 'index']);
+    Route::get('/roles/{role}/permissions', [RoleController::class, 'show']);
+    Route::post('/roles/{role}/permissions/{permission}', [RoleController::class, 'assignPermission']);
+    Route::delete('/roles/{role}/permissions/{permission}', [RoleController::class, 'revokePermission']);
     Route::post('/roles', [RoleController::class, 'store']);
-    Route::put('/roles/{role}', [RoleController::class, 'update']);
+    Route::put('/roles/{role}/permissions', [RoleController::class, 'update']);
     Route::delete('/roles/{role}', [RoleController::class, 'destroy']);
-    Route::get('/permissions', [RoleController::class, 'permissions']);
     Route::post('/permissions', [RoleController::class, 'storePermission']);
+    Route::delete('/permissions/{permission}', [RoleController::class, 'destroyPermission']);
 });
 
 // Employee listing: requires "view employees" permission
@@ -150,6 +157,20 @@ Route::middleware(['auth:sanctum', 'permission:' . Permissions::VIEW_ASSET_HISTO
     Route::get('/warranties/{warranty}', [WarrantyController::class, 'show']);
     Route::get('/depreciations/list', [DepreciationController::class, 'index']);
     Route::get('/depreciations/{depreciation}', [DepreciationController::class, 'show']);
+});
+
+// Maintenance listing: requires "view asset history" permission
+Route::middleware(['auth:sanctum', 'permission:' . Permissions::VIEW_ASSET_HISTORY->value])->group(function () {
+    Route::get('/maintenances/list', [MaintenenceController::class, 'index']);
+    Route::get('/maintenances/{maintenence}', [MaintenenceController::class, 'show']);
+
+});
+
+// Maintenance management: requires "manage assets" permission
+Route::middleware(['auth:sanctum', 'permission:' . Permissions::MANAGE_ASSETS->value])->group(function () {
+    Route::post('/assets-maintenances', [MaintenenceController::class, 'store']);
+    Route::put('/maintenances/{maintenance}', [MaintenenceController::class, 'update']);
+    Route::delete('/maintenances/{maintenance}', [MaintenenceController::class, 'destroy']);
 });
 
 // Asset report listing: requires "view reports" permission

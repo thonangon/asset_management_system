@@ -54,4 +54,9 @@ class Asset extends Model
     {
         return $this->hasMany(AssetTransfer::class, 'assetId', 'id');
     }
+
+    public function maintenences()
+    {
+        return $this->hasMany(Maintenence::class, 'assetId', 'id');
+    }
 }
