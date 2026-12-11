@@ -23,11 +23,11 @@ class WarrantyResource extends JsonResource
                 'name'      => $this->asset->name,
             ] : null),
             'provider'         => $this->provider,
-            'start_date'       => $this->start_date,
-            'end_date'         => $this->end_date,
+            'start_date'       => $this->start_date?->toDateString(),
+            'end_date'         => $this->end_date?->toDateString(),
             'coverage_details' => $this->coverage_details,
             'policy_number'    => $this->policy_number,
-            'status'           => $this->status,
+            'status'           => $this->currentStatus(),
             'created_by_user_id' => $this->created_by_user_id,
         ];
     }

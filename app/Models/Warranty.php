@@ -36,4 +36,23 @@ class Warranty extends Model
     {
         return $this->belongsTo(User::class, 'created_by_user_id', 'id');
     }
+
+    public function currentStatus(): string
+    {
+        if ($this->getRawOriginal('status') === 'inactive') {
+            return 'inactive';
+        }
+
+        $today = now()->startOfDay();
+
+        if ($this->start_date?->greaterThan($today)) {
+            return 'inactive';
+        }
+
+        if ($this->end_date?->lessThan($today)) {
+            return 'expired';
+        }
+
+        return 'active';
+    }
 }

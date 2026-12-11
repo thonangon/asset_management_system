@@ -19,21 +19,33 @@ class DepreciationCalculator
 
     private readonly int $usefulLifeYears;
 
+    private readonly float $salvageValue;
+
     private readonly CarbonImmutable $acquisitionDate;
 
-    public function __construct(float $cost, int $usefulLifeYears, CarbonImmutable $acquisitionDate)
-    {
+    public function __construct(
+        float $cost,
+        int $usefulLifeYears,
+        CarbonImmutable $acquisitionDate,
+        float $salvageValue = 0,
+    ) {
         $this->cost = max(0.0, round($cost, 2));
         $this->usefulLifeYears = max(0, $usefulLifeYears);
+        $this->salvageValue = min($this->cost, max(0.0, round($salvageValue, 2)));
         $this->acquisitionDate = $acquisitionDate->startOfDay();
     }
 
-    public static function make(mixed $cost, mixed $usefulLifeYears, mixed $acquisitionDate): self
-    {
+    public static function make(
+        mixed $cost,
+        mixed $usefulLifeYears,
+        mixed $acquisitionDate,
+        mixed $salvageValue = 0,
+    ): self {
         return new self(
             (float) ($cost ?? 0),
             (int) ($usefulLifeYears ?? 0),
             self::toImmutable($acquisitionDate),
+            (float) ($salvageValue ?? 0),
         );
     }
 
@@ -54,13 +66,19 @@ class DepreciationCalculator
         return CarbonImmutable::parse((string) $date)->startOfDay();
     }
 
-    /**
-     * Historical cost (assets.purchase_cost). There is no residual/salvage
-     * column in the schema, so residual value is assumed to be zero.
-     */
     public function cost(): float
     {
         return round($this->cost, 2);
+    }
+
+    public function salvageValue(): float
+    {
+        return round($this->salvageValue, 2);
+    }
+
+    private function depreciableAmount(): float
+    {
+        return max(0.0, round($this->cost - $this->salvageValue, 2));
     }
 
     public function usefulLifeYears(): int
@@ -74,21 +92,21 @@ class DepreciationCalculator
     }
 
     /**
-     * Cost divided by useful life, rounded to two decimals exactly like the
+     * Depreciable amount divided by useful life, rounded to two decimals exactly like the
      * persisted annual schedule. Every full year except the last one uses this.
      */
     public function straightLineAnnualAmount(): float
     {
-        if ($this->cost <= 0 || $this->usefulLifeYears <= 0) {
+        if ($this->depreciableAmount() <= 0 || $this->usefulLifeYears <= 0) {
             return 0.0;
         }
 
-        return round($this->cost / $this->usefulLifeYears, 2);
+        return round($this->depreciableAmount() / $this->usefulLifeYears, 2);
     }
 
     public function straightLineMonthlyAmount(): float
     {
-        if ($this->cost <= 0 || $this->usefulLifeYears <= 0) {
+        if ($this->depreciableAmount() <= 0 || $this->usefulLifeYears <= 0) {
             return 0.0;
         }
 
@@ -107,8 +125,8 @@ class DepreciationCalculator
 
     /**
      * Depreciation booked in depreciation year $yearIndex (0 based).
-     * The final year absorbs the rounding remainder so the schedule always
-     * closes at exactly zero net book value.
+     * The final year absorbs the rounding remainder so the schedule closes at
+     * the salvage value.
      */
     public function annualAmount(int $yearIndex): float
     {
@@ -122,7 +140,7 @@ class DepreciationCalculator
             return $annual;
         }
 
-        return max(0.0, round($this->cost - ($annual * ($this->usefulLifeYears - 1)), 2));
+        return max(0.0, round($this->depreciableAmount() - ($annual * ($this->usefulLifeYears - 1)), 2));
     }
 
     public function yearStart(int $yearIndex): CarbonImmutable
@@ -153,7 +171,7 @@ class DepreciationCalculator
      */
     public function fullyDepreciatedDate(): ?CarbonImmutable
     {
-        if ($this->cost <= 0 || $this->usefulLifeYears <= 0) {
+        if ($this->depreciableAmount() <= 0 || $this->usefulLifeYears <= 0) {
             return null;
         }
 
@@ -196,7 +214,7 @@ class DepreciationCalculator
     /**
      * Cumulative depreciation charged from the acquisition date through $date
      * (inclusive), pro-rated per day inside each depreciation year and capped at
-     * the historical cost.
+     * the depreciable amount.
      */
     public function accumulatedAt(mixed $date): float
     {
@@ -234,17 +252,18 @@ class DepreciationCalculator
             }
         }
 
-        return round(min($total, $this->cost), 2);
+        return round(min($total, $this->depreciableAmount()), 2);
     }
 
     public function netBookValueAt(mixed $date): float
     {
-        return round(max(0.0, $this->cost - $this->accumulatedAt($date)), 2);
+        return round(max($this->salvageValue, $this->cost - $this->accumulatedAt($date)), 2);
     }
 
     public function isFullyDepreciatedAt(mixed $date): bool
     {
-        return $this->cost > 0 && $this->accumulatedAt($date) >= $this->cost;
+        return $this->depreciableAmount() > 0
+            && $this->accumulatedAt($date) >= $this->depreciableAmount();
     }
 
     /**
@@ -289,19 +308,20 @@ class DepreciationCalculator
             'straight_line_rate_month' => $this->monthlyRatePercent(),
             'straight_line_rate_month_amount' => $this->straightLineMonthlyAmount(),
             'accumulated_before_period' => $accumulatedBeforePeriod,
-            'opening_net_book_value' => round(max(0.0, $this->cost - $accumulatedBeforePeriod), 2),
+            'opening_net_book_value' => round(max($this->salvageValue, $this->cost - $accumulatedBeforePeriod), 2),
             'period_depreciation' => round($accumulatedAtEnd - $accumulatedBeforePeriod, 2),
             'current_year_depreciation' => round($accumulatedAtEnd - $this->accumulatedAt($currentYearStart->subDay()), 2),
             'total_accumulated_depreciation' => $accumulatedAtEnd,
             'current_month_depreciation' => round($accumulatedAtEnd - $this->accumulatedAt($currentMonthStart->subDay()), 2),
-            'ending_net_book_value' => round(max(0.0, $this->cost - $accumulatedAtEnd), 2),
+            'ending_net_book_value' => round(max($this->salvageValue, $this->cost - $accumulatedAtEnd), 2),
             'current_depreciation_year' => $yearIndex + 1,
             'current_depreciation_period' => [
                 'start' => $depreciationYearStart->toDateString(),
                 'end' => $this->yearEnd($yearIndex)->toDateString(),
             ],
             'fully_depreciated_date' => $this->fullyDepreciatedDate()?->toDateString(),
-            'is_fully_depreciated' => $this->cost > 0 && $accumulatedAtEnd >= $this->cost,
+            'is_fully_depreciated' => $this->depreciableAmount() > 0
+                && $accumulatedAtEnd >= $this->depreciableAmount(),
         ];
     }
 }

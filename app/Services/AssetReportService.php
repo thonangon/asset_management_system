@@ -81,14 +81,13 @@ class AssetReportService
             ->with([
                 'assetCategory',
                 'warranty',
+                'depreciations' => fn (Relation $query) => $query->orderBy('period_start'),
                 'transfers' => fn (Relation $query) => $query
                     ->whereDate('TransferDate', '<=', $periodEnd->toDateString())
                     ->orderByDesc('TransferDate'),
             ])
             ->when($categoryId !== null, fn (Builder $query) => $query->where('assets.asset_category_id', $categoryId))
             ->when($assetId !== null, fn (Builder $query) => $query->where('assets.id', $assetId))
-            // An asset is in scope when it was already acquired on the closing date.
-            // Rows with a NULL purchase_date are dropped by this comparison.
             ->whereDate('assets.purchase_date', '<=', $periodEnd->toDateString())
             ->orderBy('assets.name');
     }
@@ -117,6 +116,7 @@ class AssetReportService
                 $asset->purchase_cost,
                 $asset->useful_life_years,
                 $asset->purchase_date,
+                $asset->depreciations->first()?->salvage_value ?? 0,
             )->report($periodStart, $periodEnd),
             'warranty_status' => $status,
             'warranty' => $warranty ? [

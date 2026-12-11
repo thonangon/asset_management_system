@@ -9,6 +9,7 @@ use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\Location;
 use App\Models\Warranty;
+use Carbon\CarbonImmutable;
 use Exception;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -26,7 +27,7 @@ class AssetController extends Controller
                 'assetCategory',
                 'location',
                 'warranty',
-                'depreciations' => fn ($q) => $q->orderBy('period_start'),
+                'depreciations' => fn($q) => $q->orderBy('period_start'),
             ]);
 
             if ($search = $request->query('search')) {
@@ -54,7 +55,7 @@ class AssetController extends Controller
             }
 
             if ($organizationId = $request->query('organization_id')) {
-                $query->whereHas('location', fn ($q) => $q->where('organization_id', $organizationId));
+                $query->whereHas('location', fn($q) => $q->where('organization_id', $organizationId));
             }
 
             $assets = $query->paginate(15);
@@ -84,20 +85,22 @@ class AssetController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validate = Validator::make($request->all(), [
-            'asset_tag'              => 'nullable|string|max:100|unique:assets,asset_tag',
+            'asset_tag'              => 'required|string|max:100|unique:assets,asset_tag',
             'serial_number'          => 'nullable|string|max:100',
             'name'                   => 'required|string|max:255',
             'description'            => 'nullable|string',
             'asset_category_id'      => 'required|integer|exists:asset_categories,id',
             'current_location_id'    => 'required|integer|exists:locations,id',
             'purchase_cost'          => 'required|numeric|min:0',
+            'salvage_value'          => 'nullable|numeric|min:0|lte:purchase_cost',
             'purchase_date'          => 'required|date',
-            'useful_life_years'      => 'required|integer|min:1|max:100',
+            'supplier'               => 'nullable|string|max:255',
+            'invoice_number'         => 'nullable|string|max:100',
             'status'                 => 'nullable|in:' . implode(',', array_column(AssetStatus::cases(), 'value')),
-            'warranty'               => 'nullable|array',
+            'warranty'               => 'required|array',
             'warranty.provider'      => 'nullable|string|max:255',
-            'warranty.start_date'    => 'nullable|date',
-            'warranty.end_date'      => 'nullable|date|after_or_equal:warranty.start_date',
+            'warranty.start_date'    => 'required|date',
+            'warranty.end_date'      => 'required|date|after_or_equal:warranty.start_date',
             'warranty.coverage_details' => 'nullable|string|max:1000',
             'warranty.policy_number' => 'nullable|string|max:100',
         ]);
@@ -105,6 +108,12 @@ class AssetController extends Controller
         if ($validate->fails()) {
             return $this->sendError('Validation errors.', $validate->errors(), 422);
         }
+
+        $salvageValue = (float) ($request->input('salvage_value') ?? 0);
+        $usefulLifeYears = $this->calculateUsefulLifeYears(
+            $request->input('warranty.start_date'),
+            $request->input('warranty.end_date'),
+        );
 
         try {
             $category = AssetCategory::find($request->asset_category_id);
@@ -119,7 +128,7 @@ class AssetController extends Controller
 
             try {
                 $asset = Asset::create([
-                    'asset_tag'          => $request->asset_tag ?: generateUniqueCode(8, 'AST-'),
+                    'asset_tag'          => $request->asset_tag,
                     'serial_number'      => $request->serial_number,
                     'name'               => $request->name,
                     'description'        => $request->description,
@@ -127,7 +136,9 @@ class AssetController extends Controller
                     'current_location_id' => $request->current_location_id,
                     'purchase_cost'      => $request->purchase_cost,
                     'purchase_date'      => $request->purchase_date,
-                    'useful_life_years'  => $request->useful_life_years,
+                    'supplier'           => $request->supplier,
+                    'invoice_number'     => $request->invoice_number,
+                    'useful_life_years'  => $usefulLifeYears,
                     'status'             => $request->status ?? AssetStatus::AVAILABLE->value,
                 ]);
 
@@ -142,7 +153,7 @@ class AssetController extends Controller
                     'created_by_user_id' => $userId,
                 ]);
 
-                foreach ($this->buildDepreciationRecords($asset, $userId) as $record) {
+                foreach ($this->buildDepreciationRecords($asset, $userId, $salvageValue) as $record) {
                     $asset->depreciations()->create($record);
                 }
 
@@ -170,7 +181,7 @@ class AssetController extends Controller
 
     public function show($id): JsonResponse
     {
-        $asset = Asset::with(['assetCategory', 'location', 'warranty', 'depreciations' => fn ($q) => $q->orderBy('period_start')])->find($id);
+        $asset = Asset::with(['assetCategory', 'location', 'warranty', 'depreciations' => fn($q) => $q->orderBy('period_start')])->find($id);
         if (!$asset) {
             return $this->sendError('Asset not found.', [], 404);
         }
@@ -191,28 +202,55 @@ class AssetController extends Controller
             return $this->sendError('Asset not found.', [], 404);
         }
 
+        $existingSalvageValue = (float) ($asset->depreciations()->value('salvage_value') ?? 0);
+        $salvageValue = (float) ($request->input('salvage_value') ?? $existingSalvageValue);
+        $existingWarranty = $asset->warranty;
+        $warrantyStartDate = $request->input('warranty.start_date')
+            ?? $existingWarranty?->start_date?->toDateString();
+        $warrantyEndDate = $request->input('warranty.end_date')
+            ?? $existingWarranty?->end_date?->toDateString();
+
         $validate = Validator::make($request->all(), [
-            'asset_tag'              => ['nullable', 'string', 'max:100', Rule::unique('assets', 'asset_tag')->ignore($asset->id)],
+            'asset_tag'              => ['required', 'string', 'max:100', Rule::unique('assets', 'asset_tag')],
             'serial_number'          => 'nullable|string|max:100',
             'name'                   => 'required|string|max:255',
             'description'            => 'nullable|string',
             'asset_category_id'      => 'required|integer|exists:asset_categories,id',
             'current_location_id'    => 'required|integer|exists:locations,id',
             'purchase_cost'          => 'required|numeric|min:0',
+            'salvage_value'          => 'nullable|numeric|min:0|lte:purchase_cost',
             'purchase_date'          => 'required|date',
-            'useful_life_years'      => 'required|integer|min:1|max:100',
+            'supplier'               => 'nullable|string|max:255',
+            'invoice_number'         => 'nullable|string|max:100',
             'status'                 => 'nullable|in:' . implode(',', array_column(AssetStatus::cases(), 'value')),
             'warranty'               => 'nullable|array',
             'warranty.provider'      => 'nullable|string|max:255',
             'warranty.start_date'    => 'nullable|date',
-            'warranty.end_date'      => 'nullable|date|after_or_equal:warranty.start_date',
+            'warranty.end_date'      => 'nullable|date',
             'warranty.coverage_details' => 'nullable|string|max:1000',
             'warranty.policy_number' => 'nullable|string|max:100',
         ]);
 
+        $purchaseCost = (float) $request->input('purchase_cost', 0);
+        if ($salvageValue > $purchaseCost) {
+            $validate->errors()->add('salvage_value', 'Salvage value must not exceed purchase cost.');
+        }
+
+        if (!$warrantyStartDate || !$warrantyEndDate) {
+            $validate->errors()->add('warranty', 'Warranty start and end dates are required to calculate useful life.');
+        } elseif (
+            !$validate->errors()->has('warranty.start_date')
+            && !$validate->errors()->has('warranty.end_date')
+            && CarbonImmutable::parse($warrantyEndDate)->lessThan(CarbonImmutable::parse($warrantyStartDate))
+        ) {
+            $validate->errors()->add('warranty.end_date', 'Warranty end date must be on or after the start date.');
+        }
+
         if ($validate->fails()) {
             return $this->sendError('Validation errors.', $validate->errors(), 422);
         }
+
+        $usefulLifeYears = $this->calculateUsefulLifeYears($warrantyStartDate, $warrantyEndDate);
 
         try {
             $userId = $request->user()?->id;
@@ -229,14 +267,16 @@ class AssetController extends Controller
                     'current_location_id' => $request->current_location_id,
                     'purchase_cost'      => $request->purchase_cost,
                     'purchase_date'      => $request->purchase_date,
-                    'useful_life_years'  => $request->useful_life_years,
+                    'supplier'           => $request->supplier,
+                    'invoice_number'     => $request->invoice_number,
+                    'useful_life_years'  => $usefulLifeYears,
                     'status'             => $request->status ?? $asset->getOriginal('status'),
                 ]);
 
                 $warrantyData = [
                     'provider'         => $request->input('warranty.provider'),
-                    'start_date'       => $request->input('warranty.start_date'),
-                    'end_date'         => $request->input('warranty.end_date'),
+                    'start_date'       => $warrantyStartDate,
+                    'end_date'         => $warrantyEndDate,
                     'coverage_details' => $request->input('warranty.coverage_details'),
                     'policy_number'    => $request->input('warranty.policy_number'),
                 ];
@@ -253,7 +293,7 @@ class AssetController extends Controller
 
                 $asset->depreciations()->delete();
 
-                foreach ($this->buildDepreciationRecords($asset, $userId) as $record) {
+                foreach ($this->buildDepreciationRecords($asset, $userId, $salvageValue) as $record) {
                     $asset->depreciations()->create($record);
                 }
 
@@ -293,22 +333,34 @@ class AssetController extends Controller
         }
     }
 
-    private function buildDepreciationRecords(Asset $asset, ?int $userId): array
+    private function calculateUsefulLifeYears(string $warrantyStartDate, string $warrantyEndDate): int
+    {
+        $startDate = CarbonImmutable::parse($warrantyStartDate);
+        $endDate = CarbonImmutable::parse($warrantyEndDate);
+
+        return max(1, (int) ceil($startDate->diffInMonths($endDate) / 12));
+    }
+
+    private function buildDepreciationRecords(Asset $asset, ?int $userId, float $salvageValue): array
     {
         $records = [];
         $purchaseDate = $asset->purchase_date;
         $years = (int) $asset->useful_life_years;
         $cost = (float) $asset->purchase_cost;
-
-        if (!$purchaseDate || $years <= 0 || $cost <= 0) {
+        if (!$purchaseDate || $years <= 0 || $cost <= 0 || $salvageValue < 0 || $salvageValue > $cost) {
             return $records;
         }
 
-        $annual = round($cost / $years, 2);
-
+        $depreciableAmount = $cost - $salvageValue;
+        $annual = round($depreciableAmount / $years, 2);
+        $accumulatedDepreciation = 0;
         for ($i = 0; $i < $years; $i++) {
-            $opening = round($cost - ($i * $annual), 2);
-            $amount = ($i === $years - 1) ? $opening : $annual;
+
+            $opening = round($cost - $accumulatedDepreciation, 2);
+
+            $amount = ($i === $years - 1)
+                ? round($depreciableAmount - $accumulatedDepreciation, 2)
+                : $annual;
 
             $records[] = [
                 'period_start'        => $purchaseDate->copy()->addYears($i)->toDateString(),
@@ -316,9 +368,11 @@ class AssetController extends Controller
                 'opening_book_value'  => $opening,
                 'depreciation_amount' => $amount,
                 'closing_book_value'  => round($opening - $amount, 2),
+                'salvage_value'        => $salvageValue,
                 'method'              => 'straight-line',
                 'user_id'             => $userId,
             ];
+            $accumulatedDepreciation += $amount;
         }
 
         return $records;

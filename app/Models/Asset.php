@@ -15,6 +15,8 @@ class Asset extends Model
         'description',
         'purchase_cost',
         'purchase_date',
+        'supplier',
+        'invoice_number',
         'useful_life_years',
         'status',
         'asset_category_id',
