@@ -33,7 +33,30 @@ class WarrantyController extends Controller
             }
 
             if ($status = $request->query('status')) {
-                $query->where('status', $status);
+                $today = now()->toDateString();
+
+                if ($status === 'active') {
+                    $query->where('status', '!=', 'inactive')
+                        ->where(function ($q) use ($today) {
+                            $q->whereNull('start_date')->orWhereDate('start_date', '<=', $today);
+                        })
+                        ->where(function ($q) use ($today) {
+                            $q->whereNull('end_date')->orWhereDate('end_date', '>=', $today);
+                        });
+                } elseif ($status === 'expired') {
+                    $query->where('status', '!=', 'inactive')
+                        ->where(function ($q) use ($today) {
+                            $q->whereNull('start_date')->orWhereDate('start_date', '<=', $today);
+                        })
+                        ->whereDate('end_date', '<', $today);
+                } elseif ($status === 'inactive') {
+                    $query->where(function ($q) use ($today) {
+                        $q->where('status', 'inactive')
+                            ->orWhereDate('start_date', '>', $today);
+                    });
+                } else {
+                    $query->where('status', $status);
+                }
             }
 
             $warranties = $query->orderByDesc('id')->paginate(15);

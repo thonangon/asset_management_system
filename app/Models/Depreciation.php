@@ -15,6 +15,7 @@ class Depreciation extends Model
         'opening_book_value',
         'depreciation_amount',
         'closing_book_value',
+        'salvage_value',
         'method',
         'user_id',
     ];
@@ -27,6 +28,7 @@ class Depreciation extends Model
             'opening_book_value' => 'decimal:2',
             'depreciation_amount' => 'decimal:2',
             'closing_book_value' => 'decimal:2',
+            'salvage_value' => 'decimal:2',
         ];
     }
 

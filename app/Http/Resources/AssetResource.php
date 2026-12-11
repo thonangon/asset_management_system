@@ -21,10 +21,15 @@ class AssetResource extends JsonResource
             'name'               => $this->name,
             'description'        => $this->description,
             'purchase_cost'      => $this->purchase_cost,
-            'purchase_date'      => $this->purchase_date,
+            'salvage_value'      => $this->whenLoaded(
+                'depreciations',
+                fn () => $this->depreciations->first()?->salvage_value,
+            ),
+            'purchase_date'      => $this->purchase_date?->toDateString(),
+            'supplier'           => $this->supplier,
+            'invoice_number'     => $this->invoice_number,
             'useful_life_years'  => $this->useful_life_years,
             'status'             => $this->status,
-            'status_label'       => $this->status ? ucwords(str_replace('_', ' ', $this->status)) : null,
             'category'           => $this->assetCategory ? [
                 'id'   => $this->assetCategory->id,
                 'name' => $this->assetCategory->name,
@@ -44,8 +49,8 @@ class AssetResource extends JsonResource
                 return [
                     'id'               => $this->warranty->id,
                     'provider'         => $this->warranty->provider,
-                    'start_date'       => $this->warranty->start_date,
-                    'end_date'         => $this->warranty->end_date,
+                    'start_date'       => $this->warranty->start_date?->toDateString(),
+                    'end_date'         => $this->warranty->end_date?->toDateString(),
                     'coverage_details' => $this->warranty->coverage_details,
                     'policy_number'    => $this->warranty->policy_number,
                     'status'           => $this->warranty->status,
@@ -54,11 +59,12 @@ class AssetResource extends JsonResource
             'depreciations'      => $this->whenLoaded('depreciations', function () {
                 return $this->depreciations->map(fn ($dep) => [
                     'id'                  => $dep->id,
-                    'period_start'        => $dep->period_start,
-                    'period_end'          => $dep->period_end,
+                    'period_start'        => $dep->period_start?->toDateString(),
+                    'period_end'          => $dep->period_end?->toDateString(),
                     'opening_book_value'  => $dep->opening_book_value,
                     'depreciation_amount' => $dep->depreciation_amount,
                     'closing_book_value'  => $dep->closing_book_value,
+                    'salvage_value'       => $dep->salvage_value,
                     'method'              => $dep->method,
                 ]);
             }),
