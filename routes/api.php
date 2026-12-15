@@ -74,7 +74,7 @@ Route::middleware(['auth:sanctum', 'permission:' . Permissions::VIEW_EMPLOYEES->
 // Employee management: requires "manage employees" permission
 Route::middleware(['auth:sanctum', 'permission:' . Permissions::MANAGE_EMPLOYEES->value])->group(function () {
     Route::post('/employees', [EmployeeController::class, 'store']);
-    Route::put('/employees/{employee}', [EmployeeController::class, 'update']);
+    Route::post('/employees/update/{employee}', [EmployeeController::class, 'update']);
     Route::delete('/employees/{employee}', [EmployeeController::class, 'destroy']);
 });
 

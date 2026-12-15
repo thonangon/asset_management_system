@@ -8,6 +8,14 @@ class Employee extends Model
 {
     protected $table = 'employees';
 
+    protected function casts(): array
+    {
+        return [
+            'birthdate' => 'date',
+            'joined_date' => 'date',
+        ];
+    }
+
     protected $fillable = [
         'EmployeeCode',
         'DepartmentID',
@@ -20,6 +28,7 @@ class Employee extends Model
         'birthdate',
         'gender',
         'photo_path',
+        'joined_date',
     ];
 
     public function department()

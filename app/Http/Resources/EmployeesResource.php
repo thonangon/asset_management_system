@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Storage;
 
 class EmployeesResource extends JsonResource
 {
@@ -25,7 +26,12 @@ class EmployeesResource extends JsonResource
             'status'     => $this->Status,
             'birthdate'  => $this->birthdate,
             'gender'     => $this->gender,
-            'photo_path' => $this->photo_path,
+            'photo_path' => $this->photo_path && Storage::disk('public')->exists($this->photo_path)
+                ? Storage::disk('public')->url($this->photo_path)
+                : $this->photo_path,
+            'role'       => $this->relationLoaded('user') ? $this->user?->getRoleNames()->first() : null,
+            'username'   => $this->relationLoaded('user') ? $this->user?->username : null,
+            'joined_date' => $this->joined_date?->toDateString(),
             'department' => $this->department ? [
                 'id'   => $this->department->id,
                 'name' => $this->department->Name,
