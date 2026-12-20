@@ -29,6 +29,7 @@ class Employee extends Model
         'gender',
         'photo_path',
         'joined_date',
+        'position',
     ];
 
     public function department()

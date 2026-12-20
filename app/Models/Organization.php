@@ -15,6 +15,11 @@ class Organization extends Model
         'address',
         'description',
         'logo',
+        'contact_email',
+        'contact_phone',
+        'website',
+        'time_zone',
+        'is_active',
     ];
 
     public function departments()

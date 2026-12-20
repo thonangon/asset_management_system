@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Storage;
 
 class OrganizationResource extends JsonResource
 {
@@ -21,8 +22,17 @@ class OrganizationResource extends JsonResource
             'slug'             => $this->slug,
             'address'          => $this->address,
             'description'      => $this->description,
-            'logo'             => $this->logo,
+            'logo'             => $this->logo && Storage::disk('public')->exists($this->logo)
+                ? Storage::disk('public')->url($this->logo)
+                : $this->logo,
             'departments_count' => $this->whenCounted('departments'),
+            'locations_count'   => $this->whenCounted('locations'),
+            'contact_email'    => $this->contact_email,
+            'contact_phone'    => $this->contact_phone,
+            'website'          => $this->website,
+            'time_zone'        => $this->time_zone,
+            'is_active'        => $this->is_active,
+
         ];
     }
 }

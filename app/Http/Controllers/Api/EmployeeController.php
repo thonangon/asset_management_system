@@ -97,18 +97,19 @@ class EmployeeController extends Controller
         $validate = Validator::make($request->all(), [
             'firstname'    => 'required|string|max:100',
             'lastname'     => 'required|string|max:100',
-            'email'        => 'required|email|max:255|unique:employees,email',
-            'phone'        => 'nullable|string|max:20|unique:employees,phone',
+            'email'        => ['required', 'email', 'max:255', 'unique:employees,email'],
+            'phone'        => ['nullable', 'regex:/^0\d{8,9}$/', 'unique:employees,phone'],
             'departmentId' => 'required|integer|exists:departments,id',
             'occupation_id' => 'nullable|integer|exists:occupations,id',
             'gender'       => 'required|in:male,female',
             'birthdate'    => 'nullable|date',
             'photo'        => ['nullable', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:5120'],
             'photo_path'   => ['nullable', 'string'],
-            'username'     => 'nullable|string|max:255|unique:users,username',
+            'username'     => ['nullable', 'string', 'max:255', 'unique:users,username'],
             'password'     => 'required|string|min:8',
             'role'         => ['required', Rule::enum(Roles::class)],
             'joined_date'  => 'nullable|date',
+            'position'     => 'nullable|string|max:100',
         ]);
 
         if ($validate->fails()) {
@@ -157,6 +158,7 @@ class EmployeeController extends Controller
                     'photo_path'   => $photoPath,
                     'occupation_id' => $request->occupation_id,
                     'joined_date'  => $request->joined_date,
+                    'position'     => $request->position,
                 ]);
 
                 $user = User::create([
@@ -220,18 +222,15 @@ class EmployeeController extends Controller
             'firstName' => $request->input('firstName', $request->input('FirstName', $request->input('firstname'))),
             'lastName' => $request->input('lastName', $request->input('LastName', $request->input('lastname'))),
             'departmentID' => $request->input('departmentID', $request->input('DepartmentID', $request->input('departmentId'))),
-            'Status' => $request->input('Status', $request->input('status')),
-        ]);
-        $request->merge([
-            'departmentID' => $request->input('departmentID', $employee->DepartmentID),
-            'Status' => $request->input('Status', $employee->Status),
+            'status' => $request->input('status', $request->input('Status')),
         ]);
 
         $validate = Validator::make($request->all(), [
             'firstName'    => 'required|string|max:100',
             'lastName'     => 'required|string|max:100',
-            'email'        => ['required', 'email', 'max:255', Rule::unique('employees', 'email')->ignore($employee->id)],
-            'phone'        => ['nullable', 'string', 'max:20', Rule::unique('employees', 'phone')->ignore($employee->id)],
+            'username'     => 'nullable|string|max:100|unique:users,username,' . $employee->user?->id,
+            'email'        => 'nullable|email|max:100|unique:users,email,' . $employee->user?->id,
+            'phone'        => ['nullable', 'regex:/^0\d{8,9}$/', 'unique:users,phone,' . $employee->user?->id],
             'departmentID' => 'nullable|integer|exists:departments,id',
             'occupation_id' => 'nullable|integer|exists:occupations,id',
             'status'       => 'nullable|in:active,inactive,terminated',
@@ -241,6 +240,7 @@ class EmployeeController extends Controller
             'photo_path'   => ['nullable', 'string'],
             'role'         => ['sometimes', 'required', Rule::enum(Roles::class)],
             'joined_date'  => 'nullable|date',
+            'position'     => 'nullable|string|max:100',
         ]);
 
         if ($validate->fails()) {
@@ -274,13 +274,14 @@ class EmployeeController extends Controller
                 'photo_path'   => $photoPath,
                 'occupation_id' => $request->occupation_id,
                 'joined_date'  => $request->joined_date,
+                'position'     => $request->position,
             ]);
 
             if ($user = $employee->user) {
                 $user->update([
                     'name'   => $request->firstName . ' ' . $request->lastName,
                     'email'  => $request->email,
-                    'status' => $request->Status,
+                    'status' => $request->status,
                 ]);
 
                 if ($request->filled('role')) {
