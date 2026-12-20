@@ -87,7 +87,7 @@ Route::middleware(['auth:sanctum', 'permission:' . Permissions::VIEW_ORGANIZATIO
 // Organization management: requires "manage organizations" permission
 Route::middleware(['auth:sanctum', 'permission:' . Permissions::MANAGE_ORGANIZATIONS->value])->group(function () {
     Route::post('/organizations', [OrganizationController::class, 'store']);
-    Route::put('/organizations/{organization}', [OrganizationController::class, 'update']);
+    Route::post('/organizations/update/{organization}', [OrganizationController::class, 'update']);
     Route::delete('/organizations/{organization}', [OrganizationController::class, 'destroy']);
 });
 
