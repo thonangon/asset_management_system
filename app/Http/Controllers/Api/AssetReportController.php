@@ -99,14 +99,24 @@ class AssetReportController extends Controller
 
             $filename = 'asset-report-' . $report['period']['start_date'] . '-' . $report['period']['end_date'];
 
+            $user = $request->user();
+            $user->loadMissing('employee.department.organization');
+            $organizationName = $user->employee?->department?->organization?->name ?? '';
+
             if ($request->exportFormat() === 'pdf') {
-                return Pdf::loadView('reports.asset-report-pdf', ['report' => $report])
+                return Pdf::loadView('reports.asset-report-pdf', [
+                    'report' => $report,
+                    'organizationName' => $organizationName,
+                ])
                     ->setPaper('a4', 'landscape')
                     ->download($filename . '.pdf');
             }
 
             return Excel::download(
-                new AssetReportExport($report),
+                new AssetReportExport(
+                    $report,
+                    $organizationName,
+                ),
                 $filename . '.xlsx',
                 ExcelFileType::XLSX,
             );
@@ -118,7 +128,7 @@ class AssetReportController extends Controller
     }
 
     /**
-     * @return array{0: CarbonImmutable, 1: CarbonImmutable, 2: int|null, 3: int|null}
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable, 2: int|null, 3: int|null, 4: int|null, 5: string|null}
      */
     private function reportArguments(AssetReportRequest $request): array
     {
@@ -129,6 +139,8 @@ class AssetReportController extends Controller
             $data['periodEnd'],
             $data['categoryId'],
             $data['assetId'],
+            $data['departmentId'],
+            $data['status'],
         ];
     }
 }

@@ -17,11 +17,7 @@ class WarrantyResource extends JsonResource
         return [
             'id'               => $this->id,
             'asset_id'         => $this->asset_id,
-            'asset'            => $this->whenLoaded('asset', fn () => $this->asset ? [
-                'id'        => $this->asset->id,
-                'asset_tag' => $this->asset->asset_tag,
-                'name'      => $this->asset->name,
-            ] : null),
+            'asset'            => new AssetResource($this->whenLoaded('asset')),
             'provider'         => $this->provider,
             'start_date'       => $this->start_date?->toDateString(),
             'end_date'         => $this->end_date?->toDateString(),

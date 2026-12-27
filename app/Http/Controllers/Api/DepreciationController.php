@@ -15,6 +15,20 @@ class DepreciationController extends Controller
     {
         try {
             $query = Depreciation::with('asset');
+            $query->whereNotExists(function ($newerRecord) {
+                $newerRecord->selectRaw('1')
+                    ->from('depreciations as newer')
+                    ->whereColumn('newer.asset_id', 'depreciations.asset_id')
+                    ->where(function ($periodComparison) {
+                        $periodComparison
+                            ->whereColumn('newer.period_start', '>', 'depreciations.period_start')
+                            ->orWhere(function ($idComparison) {
+                                $idComparison
+                                    ->whereColumn('newer.period_start', '=', 'depreciations.period_start')
+                                    ->whereColumn('newer.id', '>', 'depreciations.id');
+                            });
+                    });
+            });
 
             if ($search = $request->query('search')) {
                 $query->where(function ($q) use ($search) {
@@ -25,7 +39,7 @@ class DepreciationController extends Controller
                         });
                 });
             }
-
+    
             if ($assetId = $request->query('asset_id')) {
                 $query->where('asset_id', $assetId);
             }
@@ -54,7 +68,8 @@ class DepreciationController extends Controller
 
             return $this->sendResponse($result, 'Depreciations retrieved successfully.');
         } catch (Exception $e) {
-            return $this->sendError('Could not retrieve depreciations.', [], $e->getCode() ?: 500);
+
+            return $this->sendError('Could not retrieve depreciations.', [], 500);
         }
     }
 

@@ -176,13 +176,13 @@ Route::middleware(['auth:sanctum', 'permission:' . Permissions::MANAGE_ASSETS->v
 // Asset report listing: requires "view reports" permission
 Route::middleware(['auth:sanctum', 'permission:' . Permissions::VIEW_REPORTS->value])->group(function () {
     Route::get('/asset-reports', [AssetReportController::class, 'index']);
-    Route::get('/reports', [AssetReportController::class, 'history']);
+    // Route::get('/reports', [AssetReportController::class, 'history']);
 });
 
 // Asset report export: requires "generate reports" permission
 Route::middleware(['auth:sanctum', 'permission:' . Permissions::GENERATE_REPORTS->value])->group(function () {
     Route::get('/asset-reports/export', [AssetReportController::class, 'export']);
-    Route::post('/reports/generate', [AssetReportController::class, 'generate']);
+    // Route::post('/reports/generate', [AssetReportController::class, 'generate']);
 });
 
 // Asset assignment listing: requires "view assets" permission

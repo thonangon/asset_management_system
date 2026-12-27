@@ -211,7 +211,7 @@ class AssetController extends Controller
             ?? $existingWarranty?->end_date?->toDateString();
 
         $validate = Validator::make($request->all(), [
-            'asset_tag'              => ['required', 'string', 'max:100', Rule::unique('assets', 'asset_tag')],
+            'asset_tag'              => ['nullable', 'string', 'max:100', Rule::unique('assets', 'asset_tag')->ignore($asset->id)],
             'serial_number'          => 'nullable|string|max:100',
             'name'                   => 'required|string|max:255',
             'description'            => 'nullable|string',

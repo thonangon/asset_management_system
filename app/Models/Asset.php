@@ -61,4 +61,9 @@ class Asset extends Model
     {
         return $this->hasMany(Maintenence::class, 'assetId', 'id');
     }
+
+    public function assignments()
+    {
+        return $this->hasMany(AssetAssignment::class, 'assetId', 'id');
+    }
 }
