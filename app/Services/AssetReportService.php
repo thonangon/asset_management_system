@@ -25,8 +25,10 @@ class AssetReportService
         CarbonImmutable $periodEnd,
         ?int $categoryId = null,
         ?int $assetId = null,
+        ?int $departmentId = null,
+        ?string $status = null,
     ): array {
-        $rows = $this->rows($periodStart, $periodEnd, $categoryId, $assetId);
+        $rows = $this->rows($periodStart, $periodEnd, $categoryId, $assetId, $departmentId, $status);
 
         return [
             'period' => [
@@ -39,8 +41,10 @@ class AssetReportService
             'filters' => [
                 'start_date' => $periodStart->toDateString(),
                 'end_date' => $periodEnd->toDateString(),
+                'department_id' => $departmentId,
                 'category_id' => $categoryId,
                 'asset_id' => $assetId,
+                'status' => $status,
             ],
             'summary' => $this->totals($rows),
             'groups' => $this->groups($rows),
@@ -59,8 +63,10 @@ class AssetReportService
         CarbonImmutable $periodEnd,
         ?int $categoryId = null,
         ?int $assetId = null,
+        ?int $departmentId = null,
+        ?string $status = null,
     ): array {
-        return $this->query($periodEnd, $categoryId, $assetId)
+        return $this->query($periodEnd, $categoryId, $assetId, $departmentId, $status)
             ->get()
             ->map(fn (Asset $asset) => $this->row($asset, $periodStart, $periodEnd))
             // sortBy() is stable, so the name sort acts as the tie breaker.
@@ -75,8 +81,13 @@ class AssetReportService
     /**
      * @return Builder<Asset>
      */
-    private function query(CarbonImmutable $periodEnd, ?int $categoryId, ?int $assetId): Builder
-    {
+    private function query(
+        CarbonImmutable $periodEnd,
+        ?int $categoryId,
+        ?int $assetId,
+        ?int $departmentId,
+        ?string $status,
+    ): Builder {
         return Asset::query()
             ->with([
                 'assetCategory',
@@ -88,6 +99,14 @@ class AssetReportService
             ])
             ->when($categoryId !== null, fn (Builder $query) => $query->where('assets.asset_category_id', $categoryId))
             ->when($assetId !== null, fn (Builder $query) => $query->where('assets.id', $assetId))
+            ->when($departmentId !== null, fn (Builder $query) => $query->whereHas(
+                'assignments',
+                fn (Builder $assignments) => $assignments
+                    ->whereNull('returnDate')
+                    ->where('status', 'active')
+                    ->whereHas('assignedTo', fn (Builder $employee) => $employee->where('DepartmentID', $departmentId)),
+            ))
+            ->when($status !== null, fn (Builder $query) => $query->where('assets.status', $status))
             ->whereDate('assets.purchase_date', '<=', $periodEnd->toDateString())
             ->orderBy('assets.name');
     }
@@ -109,6 +128,7 @@ class AssetReportService
             'asset_status' => $asset->status,
             'category_id' => $asset->asset_category_id,
             'category_name' => $asset->assetCategory?->name,
+            'transaction_date' => $asset->created_at?->toDateString(),
             'acquisition_date' => $asset->purchase_date?->toDateString(),
             'transfer_date' => $transfer?->TransferDate?->toDateString(),
             'transfer_status' => $transfer?->Status,

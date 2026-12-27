@@ -225,12 +225,35 @@ class EmployeeController extends Controller
             'status' => $request->input('status', $request->input('Status')),
         ]);
 
+        $userId = $employee->user?->id;
         $validate = Validator::make($request->all(), [
             'firstName'    => 'required|string|max:100',
             'lastName'     => 'required|string|max:100',
-            'username'     => 'nullable|string|max:100|unique:users,username,' . $employee->user?->id,
-            'email'        => 'nullable|email|max:100|unique:users,email,' . $employee->user?->id,
-            'phone'        => ['nullable', 'regex:/^0\d{8,9}$/', 'unique:users,phone,' . $employee->user?->id],
+            'username' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:100',
+                Rule::unique('users', 'username')->ignore($userId)
+            ],
+            'email' => [
+                'sometimes',
+                'nullable',
+                'email',
+                'max:255',
+                Rule::unique('employees', 'Email')
+                    ->ignore($employee->id, 'id'),
+
+                Rule::unique('users', 'email')
+                    ->ignore($userId, 'id'),
+            ],
+
+            'phone'    => [
+                'sometimes',
+                'nullable',
+                'regex:/^0\d{8,9}$/',
+                Rule::unique('employees', 'Phone')->ignore($employee->id)
+            ],
             'departmentID' => 'nullable|integer|exists:departments,id',
             'occupation_id' => 'nullable|integer|exists:occupations,id',
             'status'       => 'nullable|in:active,inactive,terminated',
@@ -268,7 +291,7 @@ class EmployeeController extends Controller
                 'LastName'     => $request->lastName,
                 'Email'        => $request->email,
                 'Phone'        => $request->phone,
-                'Status'       => $request->status,
+                'Status'       => $request->status ?? $employee->Status,
                 'birthdate'    => $request->birthdate,
                 'gender'       => $request->gender,
                 'photo_path'   => $photoPath,
@@ -281,7 +304,7 @@ class EmployeeController extends Controller
                 $user->update([
                     'name'   => $request->firstName . ' ' . $request->lastName,
                     'email'  => $request->email,
-                    'status' => $request->status,
+                    'status' => $request->status ?? $user->status,
                 ]);
 
                 if ($request->filled('role')) {
@@ -309,7 +332,16 @@ class EmployeeController extends Controller
 
             return $this->sendResponse($result, 'Employee updated successfully.');
         } catch (Exception $e) {
-            \Log::error($e->getMessage());
+            $userId = $employee->user?->id;
+
+            Log::info('Employee update validation', [
+                'employee_id' => $employee->id,
+                'user_id' => $userId,
+                'current_employee_email' => $employee->Email,
+                'current_user_email' => $employee->user?->email,
+                'request_email' => $request->email,
+            ]);
+            // \Log::error($e->getMessage());
             return $this->sendError('Update failed.', [], 500);
         }
     }

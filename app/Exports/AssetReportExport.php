@@ -2,88 +2,114 @@
 
 namespace App\Exports;
 
+use Carbon\CarbonImmutable;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Events\AfterSheet;
-use Maatwebsite\Excel\Sheet;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-/**
- * Renders the array produced by AssetReportService: one row per asset,
- * a subtotal row per category and a grand total row at the bottom.
- */
 class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatting, WithEvents, WithStyles
 {
     /** @var array<int, string> */
     public const HEADINGS = [
-        'Report Start Date',
-        'Report End Date',
-        'Asset Category',
+        'No',
+        'Tran. Date',
         'Asset Name',
+        'Asset #',
         'Acquisition Date',
         'Transfer Date',
         'Historical Cost',
-        'Useful Life (Years)',
-        'Straight-Line Rate (Year) %',
-        'Straight-Line Rate (Year) Amount',
-        'Straight-Line Rate (Month) %',
-        'Straight-Line Rate (Month) Amount',
-        'Period Depreciation',
-        'Current Year Depreciation',
-        'Accumulated Depreciation',
-        'Current Month Depreciation',
-        'Ending NBV',
-        'Warranty Provider',
-        'Warranty Start Date',
-        'Warranty End Date',
-        'Warranty Status',
+        'NBC Total Cost',
+        'Useful Life',
+        'Straight Line Rate (Year)',
+        'Straight Line Rate (Month)',
+        'Depr. Exp',
+        'Total Accumulated as of Current Date',
+        'Current Month Depre.',
+        'Ending Net Book Value',
     ];
 
-    /** @var array<int, int> Zero-based indexes of the money columns. */
-    private const MONEY_COLUMNS = [6, 9, 11, 12, 13, 14, 15, 16];
+    private const HEADING_ROW = 4;
 
-    /** @var array<int, int> Zero-based indexes of the percentage columns. */
-    private const PERCENT_COLUMNS = [8, 10];
-
-    private const HEADING_ROW = 3;
-
-    private const COLUMN_COUNT = 21;
+    private const COLUMN_COUNT = 15;
 
     /**
      * @param  array<string, mixed>  $report  Result of AssetReportService::build().
      */
-    public function __construct(private readonly array $report) {}
+    public function __construct(
+        private readonly array $report,
+        private readonly string $organizationName,
+    ) {}
 
     /**
      * @return array<int, array<int, mixed>>
      */
     public function array(): array
     {
+        $period = $this->report['period'];
+        $reportDate = CarbonImmutable::parse($this->report['generated_at'] ?? now())->format('d-M-Y');
         $rows = [
-            ['Asset Management Report'],
-            [
-                'Report Start Date: '.$this->report['period']['start_date'],
-                'Report End Date: '.$this->report['period']['end_date'],
-            ],
-            ['Generated At: '.($this->report['generated_at'] ?? now()->toDateTimeString())],
+            [$this->organizationName],
+            ['Fixed Asset Depreciation Report'],
+            ["Report Date: {$reportDate}    Reporting Period: {$period['start_date']} to {$period['end_date']}"],
             self::HEADINGS,
         ];
+        $assetCount = 0;
 
         foreach ($this->report['groups'] as $group) {
-            foreach ($group['assets'] as $asset) {
-                $rows[] = $this->assetRow($asset);
-            }
+            $totals = $group['totals'];
+            $categoryRow = array_fill(0, self::COLUMN_COUNT, null);
+            $categoryRow[0] = 'Type: '.($group['category_name'] ?? 'Uncategorized');
+            $categoryRow[12] = (float) $totals['total_accumulated_depreciation'];
+            $categoryRow[13] = (float) $totals['current_month_depreciation'];
+            $categoryRow[14] = (float) $totals['ending_net_book_value'];
+            $rows[] = $categoryRow;
 
-            $rows[] = $this->totalRow($group['category_name'] ?? 'Uncategorized', $group['totals'], 'Category Total');
+            $assetNumber = 0;
+            foreach ($group['assets'] as $asset) {
+                $assetNumber++;
+                $assetCount++;
+                $rows[] = $this->assetRow($assetNumber, $asset);
+            }
         }
 
-        $rows[] = $this->totalRow('All Categories', $this->report['summary'], 'Grand Total');
+        if ($assetCount === 0) {
+            $emptyRow = array_fill(0, self::COLUMN_COUNT, null);
+            $emptyRow[0] = 'No assets found for this reporting period.';
+            $rows[] = $emptyRow;
+        }
+
+        $rows[] = array_fill(0, self::COLUMN_COUNT, null);
+        $preparedByRow = array_fill(0, self::COLUMN_COUNT, null);
+        $preparedByRow[0] = 'Prepared By';
+        $preparedByRow[12] = 'Verified By';
+        $rows[] = $preparedByRow;
+
+        $rows[] = array_fill(0, self::COLUMN_COUNT, null);
+        $rows[] = array_fill(0, self::COLUMN_COUNT, null);
+
+        $nameRow = array_fill(0, self::COLUMN_COUNT, null);
+        $nameRow[0] = 'Name:';
+        $nameRow[12] = 'Name:';
+        $rows[] = $nameRow;
+
+        $positionRow = array_fill(0, self::COLUMN_COUNT, null);
+        $positionRow[0] = 'Position:';
+        $positionRow[12] = 'Position:';
+        $rows[] = $positionRow;
+
+        $dateRow = array_fill(0, self::COLUMN_COUNT, null);
+        $dateRow[0] = 'Date:';
+        $dateRow[12] = 'Date:';
+        $rows[] = $dateRow;
 
         return $rows;
     }
@@ -92,51 +118,32 @@ class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatti
      * @param  array<string, mixed>  $asset
      * @return array<int, mixed>
      */
-    private function assetRow(array $asset): array
+    private function assetRow(int $number, array $asset): array
     {
+        $endingNetBookValue = (float) $asset['ending_net_book_value'];
+
         return [
-            $this->report['period']['start_date'],
-            $this->report['period']['end_date'],
-            $asset['category_name'] ?? 'Uncategorized',
+            $number,
+            $this->excelDate($asset['transaction_date'] ?? null),
             $asset['asset_name'],
-            $asset['acquisition_date'],
-            $asset['transfer_date'] ?? '-',
+            $asset['asset_tag'] ?? '-',
+            $this->excelDate($asset['acquisition_date'] ?? null),
+            $this->excelDate($asset['transfer_date'] ?? null),
             (float) $asset['historical_cost'],
+            $endingNetBookValue,
             (int) $asset['useful_life_years'],
             (float) $asset['straight_line_rate_year'],
-            (float) $asset['straight_line_rate_year_amount'],
             (float) $asset['straight_line_rate_month'],
-            (float) $asset['straight_line_rate_month_amount'],
             (float) $asset['period_depreciation'],
-            (float) $asset['current_year_depreciation'],
             (float) $asset['total_accumulated_depreciation'],
             (float) $asset['current_month_depreciation'],
-            (float) $asset['ending_net_book_value'],
-            $asset['warranty']['provider'] ?? '-',
-            $asset['warranty']['start_date'] ?? '-',
-            $asset['warranty']['end_date'] ?? '-',
-            $asset['warranty_status'],
+            $endingNetBookValue,
         ];
     }
 
-    /**
-     * @param  array<string, mixed>  $totals
-     * @return array<int, mixed>
-     */
-    private function totalRow(string $label, array $totals, string $type): array
+    private function excelDate(?string $date): ?float
     {
-        $row = array_fill(0, self::COLUMN_COUNT, null);
-        $row[0] = $label;
-        $row[1] = $type;
-        $row[3] = $totals['asset_count'].' asset(s)';
-        $row[6] = (float) $totals['historical_cost'];
-        $row[12] = (float) $totals['period_depreciation'];
-        $row[13] = (float) $totals['current_year_depreciation'];
-        $row[14] = (float) $totals['total_accumulated_depreciation'];
-        $row[15] = (float) $totals['current_month_depreciation'];
-        $row[16] = (float) $totals['ending_net_book_value'];
-
-        return $row;
+        return $date === null ? null : Date::dateTimeToExcel(CarbonImmutable::parse($date));
     }
 
     /**
@@ -144,25 +151,20 @@ class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatti
      */
     public function columnFormats(): array
     {
-        $formats = [
-            'A' => 'yyyy-mm-dd',
-            'B' => 'yyyy-mm-dd',
-            'E' => 'yyyy-mm-dd',
-            'F' => 'yyyy-mm-dd',
-            'S' => 'yyyy-mm-dd',
-            'T' => 'yyyy-mm-dd',
-            'H' => '0',
+        return [
+            'B' => 'dd-mmm-yyyy',
+            'E' => 'dd-mmm-yyyy',
+            'F' => 'dd-mmm-yyyy',
+            'G' => '#,##0.00',
+            'H' => '#,##0.00',
+            'I' => '0',
+            'J' => '0.00\%',
+            'K' => '0.00\%',
+            'L' => '#,##0.00',
+            'M' => '#,##0.00',
+            'N' => '#,##0.00',
+            'O' => '#,##0.00',
         ];
-
-        foreach (self::MONEY_COLUMNS as $index) {
-            $formats[$this->columnLetter($index)] = '#,##0.00';
-        }
-
-        foreach (self::PERCENT_COLUMNS as $index) {
-            $formats[$this->columnLetter($index)] = '0.00';
-        }
-
-        return $formats;
     }
 
     /**
@@ -171,24 +173,19 @@ class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatti
     public function styles(Worksheet $worksheet): array
     {
         return [
-            1 => ['font' => ['bold' => true, 'size' => 14]],
+            1 => ['font' => ['bold' => true, 'size' => 16, 'color' => ['argb' => 'FF1F3864']]],
+            2 => ['font' => ['bold' => true, 'size' => 14]],
+            3 => ['font' => ['italic' => true, 'color' => ['argb' => 'FF555555']]],
             self::HEADING_ROW => [
                 'font' => ['bold' => true, 'color' => ['argb' => 'FFFFFFFF']],
                 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF1F3864']],
-                'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER, 'wrapText' => true],
-                'borders' => $this->borders(),
+                'alignment' => [
+                    'horizontal' => Alignment::HORIZONTAL_CENTER,
+                    'vertical' => Alignment::VERTICAL_CENTER,
+                    'wrapText' => true,
+                ],
             ],
         ];
-    }
-
-    /**
-     * @return array<string, array<string, string>>
-     */
-    private function borders(): array
-    {
-        $outline = ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF000000']];
-
-        return ['allBorders' => $outline, 'outline' => $outline];
     }
 
     /**
@@ -198,50 +195,76 @@ class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatti
     {
         return [
             AfterSheet::class => function (AfterSheet $event): void {
-                // Maatwebsite\Excel\Sheet proxies the PhpSpreadsheet worksheet.
                 $worksheet = $event->sheet;
                 $lastRow = $worksheet->getHighestRow();
+                $dataEndRow = $lastRow - 7;
+                $footerStartRow = $dataEndRow + 2;
+                $signatureSpaceRow = $footerStartRow + 1;
+                $signatureLineRow = $footerStartRow + 2;
+                $nameRow = $footerStartRow + 3;
+                $positionRow = $footerStartRow + 4;
+                $dateRow = $footerStartRow + 5;
+                $footerEndRow = $dateRow;
 
-                // Keep the title block and the category / asset columns visible.
-                $worksheet->freezePane('E'.(self::HEADING_ROW + 1));
-                $worksheet->getRowDimension(self::HEADING_ROW)->setRowHeight(30);
-
-                if ($lastRow <= self::HEADING_ROW) {
-                    return;
+                foreach ([1, 2, 3] as $rowNumber) {
+                    $worksheet->mergeCells("A{$rowNumber}:O{$rowNumber}");
                 }
 
-                foreach (range(self::HEADING_ROW + 1, $lastRow) as $rowNumber) {
-                    $worksheet->getStyle("A{$rowNumber}:U{$rowNumber}")->applyFromArray($this->borders());
+                $worksheet->freezePane('A'.(self::HEADING_ROW + 1));
+                $worksheet->getRowDimension(self::HEADING_ROW)->setRowHeight(36);
+                $worksheet->setAutoFilter('A'.self::HEADING_ROW.':O'.$dataEndRow);
+                $worksheet->getDelegate()->getPageSetup()
+                    ->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)
+                    ->setFitToWidth(1)
+                    ->setFitToHeight(0)
+                    ->setFitToPage(true);
+                $worksheet->getDelegate()->getPageSetup()->setPrintArea("A1:O{$footerEndRow}");
+
+                $worksheet->getStyle("A1:O{$footerEndRow}")->getAlignment()
+                    ->setVertical(Alignment::VERTICAL_CENTER);
+                $worksheet->getStyle('A1:O3')->getAlignment()
+                    ->setHorizontal(Alignment::HORIZONTAL_LEFT);
+
+                if ($dataEndRow >= self::HEADING_ROW) {
+                    $worksheet->getStyle('A'.self::HEADING_ROW.":O{$dataEndRow}")
+                        ->getBorders()->getAllBorders()
+                        ->setBorderStyle(Border::BORDER_THIN)
+                        ->getColor()->setARGB('FFB7C9D6');
                 }
 
-                foreach ($this->totalRowNumbers($worksheet, $lastRow) as $rowNumber) {
-                    $worksheet->getStyle("A{$rowNumber}:U{$rowNumber}")->applyFromArray([
+                $rowNumber = self::HEADING_ROW + 1;
+                foreach ($this->report['groups'] as $group) {
+                    $worksheet->getStyle("A{$rowNumber}:O{$rowNumber}")->applyFromArray([
                         'font' => ['bold' => true],
                         'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFDCE6F1']],
                     ]);
+                    $rowNumber += count($group['assets']) + 1;
                 }
+
+                $worksheet->mergeCells("A{$footerStartRow}:B{$footerStartRow}");
+                $worksheet->mergeCells("M{$footerStartRow}:N{$footerStartRow}");
+                $worksheet->mergeCells("A{$signatureSpaceRow}:B{$signatureSpaceRow}");
+                $worksheet->mergeCells("M{$signatureSpaceRow}:N{$signatureSpaceRow}");
+                $worksheet->mergeCells("A{$signatureLineRow}:B{$signatureLineRow}");
+                $worksheet->mergeCells("M{$signatureLineRow}:N{$signatureLineRow}");
+                $worksheet->mergeCells("A{$nameRow}:B{$nameRow}");
+                $worksheet->mergeCells("M{$nameRow}:N{$nameRow}");
+                $worksheet->mergeCells("A{$positionRow}:G{$positionRow}");
+                $worksheet->mergeCells("M{$positionRow}:N{$positionRow}");
+                $worksheet->mergeCells("A{$dateRow}:G{$dateRow}");
+                $worksheet->mergeCells("M{$dateRow}:N{$dateRow}");
+                $worksheet->getStyle("A{$footerStartRow}:B{$footerStartRow}")
+                    ->getFont()->setBold(true);
+                $worksheet->getStyle("A{$footerStartRow}:B{$dateRow}")
+                    ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+                $worksheet->getStyle("M{$footerStartRow}:N{$dateRow}")
+                    ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+                $worksheet->getRowDimension($signatureSpaceRow)->setRowHeight(42);
+                $worksheet->getStyle("A{$signatureLineRow}:B{$signatureLineRow}")
+                    ->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THIN);
+                $worksheet->getStyle("M{$signatureLineRow}:N{$signatureLineRow}")
+                    ->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THIN);
             },
         ];
-    }
-
-    /**
-     * @return array<int, int>
-     */
-    private function totalRowNumbers(Sheet $worksheet, int $lastRow): array
-    {
-        $rows = [];
-
-        foreach (range(self::HEADING_ROW + 1, $lastRow) as $rowNumber) {
-            if (in_array($worksheet->getCell("B{$rowNumber}")->getValue(), ['Category Total', 'Grand Total'], true)) {
-                $rows[] = $rowNumber;
-            }
-        }
-
-        return $rows;
-    }
-
-    private function columnLetter(int $zeroBasedIndex): string
-    {
-        return chr(65 + $zeroBasedIndex);
     }
 }

@@ -13,8 +13,8 @@ return [
 
     // Personal access tokens never expire by default. Set
     // SANCTUM_TOKEN_EXPIRATION (in minutes) in .env to enforce expiry —
-    // e.g. 43200 for 30 days.
-    'expiration' => env('SANCTUM_TOKEN_EXPIRATION') ? (int) env('SANCTUM_TOKEN_EXPIRATION') : null,
+    // e.g. 43200 for 30 days.//480
+    'expiration' => 480,
 
     'token_prefix' => env('SANCTUM_TOKEN_PREFIX', ''),
 
