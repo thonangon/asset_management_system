@@ -9,8 +9,8 @@ class AssetAssignment extends Model
     protected $table = 'asset_assignments';
 
     protected $fillable = [
-        'assetId', 'assignedToEmployeeId', 'fromLocationId', 'toLocationId', 'assignmentDate',
-        'expectedReturnDate', 'returnDate', 'status', 'notes', 'createdByUserId',
+        'assetId', 'assignedToEmployeeId', 'fromLocationId', 'toLocationId', 'departmentId', 'assignmentDate',
+        'expectedReturnDate', 'returnDate', 'status', 'condition', 'notes', 'createdByUserId',
     ];
 
     public function asset()
@@ -31,6 +31,11 @@ class AssetAssignment extends Model
     public function toLocation()
     {
         return $this->belongsTo(Location::class, 'toLocationId', 'id');
+    }
+
+    public function department()
+    {
+        return $this->belongsTo(Department::class, 'departmentId', 'id');
     }
 
     public function createdBy()

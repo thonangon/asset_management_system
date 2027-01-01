@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\UserResource;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,11 +67,62 @@ class UserController extends Controller
 
     public function show(User $user): JsonResponse
     {
+        $user->load(['employee.department', 'employee.occupation', 'employee.user']);
+
         return response()->json([
-            'user' => $user->only('id', 'name', 'email'),
+            'user' => new UserResource($user),
             'roles' => $user->getRoleNames(),
             'permissions' => $user->getAllPermissions()->pluck('name'),
             'permission_overrides' => $this->permissionOverrides($user),
+        ]);
+    }
+
+    public function update(Request $request, $id): JsonResponse
+    {
+        $user = User::findOrFail($id);
+        if (!$user) throw_msg('Member not found', 404);
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'email' => [
+                'sometimes',
+                'required',
+                'string',
+                'email',
+                'max:255',
+                Rule::unique('users', 'email')->ignore($user->id),
+            ],
+            'username' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('users', 'username')->ignore($user->id),
+            ],
+            'password' => ['sometimes', 'nullable', 'confirmed', Password::defaults()],
+            'status' => ['sometimes', 'required', 'string', 'in:active,inactive,terminated'],
+            'must_reset_password' => ['sometimes', 'boolean'],
+        ]);
+
+        if (array_key_exists('password', $validated) && $validated['password']) {
+            $validated['password'] = Hash::make($validated['password']);
+        } else {
+            unset($validated['password']);
+        }
+
+        if (
+            array_key_exists('status', $validated)
+            && $validated['status'] === 'active'
+            && $user->email_verified_at === null
+        ) {
+            $validated['email_verified_at'] = now();
+        }
+
+        $user->update($validated);
+        $user->load(['employee.department', 'employee.occupation', 'employee.user']);
+
+        return response()->json([
+            'message' => 'User account updated.',
+            'user' => new UserResource($user),
         ]);
     }
 

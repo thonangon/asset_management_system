@@ -14,6 +14,18 @@ class UserResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return parent::toArray($request);
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'email' => $this->email,
+            'username' => $this->username,
+            'status' => $this->status,
+            'must_reset_password' => (bool) $this->must_reset_password,
+            'email_verified_at' => $this->email_verified_at,
+            'employee' => $this->whenLoaded('employee', fn () => $this->employee
+                ? EmployeesResource::make($this->employee)
+                : null),
+
+        ];
     }
 }

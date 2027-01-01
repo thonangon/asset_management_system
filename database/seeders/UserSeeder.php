@@ -3,54 +3,88 @@
 namespace Database\Seeders;
 
 use App\Enums\Roles;
+use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Role;
 
 class UserSeeder extends Seeder
 {
     public function run(): void
     {
-        $superAdmin = User::firstOrCreate(
-            ['email' => 'superadmin@example.com'],
-            ['name' => 'Super Admin', 'password' => Hash::make('password')]
+        $this->createOrUpdateUser(
+            'superadmin@example.com',
+            'Super Admin',
+            Roles::SUPER_ADMIN
         );
-        $superAdmin->assignRole(Roles::SUPER_ADMIN->value);
-        $superAdmin->update(['email_verified_at' => now(), 'status' => 'active']);
+        $this->createOrUpdateUser(
+            'itmanager@example.com',
+            'IT Manager',
+            Roles::IT_MANAGER
+        );
+        $this->createOrUpdateUser(
+            'financemanager@example.com',
+            'Finance Manager',
+            Roles::FINANCE_MANAGER
+        );
+        $this->createOrUpdateUser(
+            'riskmanager@example.com',
+            'Risk Manager',
+            Roles::RISK_MANAGER
+        );
+        $this->createOrUpdateUser(
+            'auditor@example.com',
+            'Auditor',
+            Roles::AUDIT_MANAGER
+        );
+        $this->createOrUpdateUser(
+            'employee@example.com',
+            'Employee',
+            Roles::EMPLOYEE
+        );
+    }
 
-        $itManager = User::firstOrCreate(
-            ['email' => 'itmanager@example.com'],
-            ['name' => 'IT Manager', 'password' => Hash::make('password')]
-        );
-        $itManager->assignRole(Roles::IT_MANAGER->value);
-        $itManager->update(['email_verified_at' => now(), 'status' => 'active']);
+    private function createOrUpdateUser(
+        string $email,
+        string $name,
+        Roles $role
+    ): void {
+        $employeeId = Employee::where('Email', $email)->value('id');
 
-        $financeManager = User::firstOrCreate(
-            ['email' => 'financemanager@example.com'],
-            ['name' => 'Finance Manager', 'password' => Hash::make('password')]
-        );
-        $financeManager->assignRole(Roles::FINANCE_MANAGER->value);
-        $financeManager->update(['email_verified_at' => now(), 'status' => 'active']);
+        if ($employeeId === null) {
+            throw new \RuntimeException(
+                "Employee with email {$email} was not found. Run EmployeeSeeder first."
+            );
+        }
 
-        $riskManager = User::firstOrCreate(
-            ['email' => 'riskmanager@example.com'],
-            ['name' => 'Risk Manager', 'password' => Hash::make('password')]
-        );
-        $riskManager->assignRole(Roles::RISK_MANAGER->value);
-        $riskManager->update(['email_verified_at' => now(), 'status' => 'active']);
+        $roleId = Role::where('name', $role->value)
+            ->where('guard_name', 'sanctum')
+            ->value('id');
 
-        $auditor = User::firstOrCreate(
-            ['email' => 'auditor@example.com'],
-            ['name' => 'Auditor', 'password' => Hash::make('password')]
-        );
-        $auditor->assignRole(Roles::AUDIT_MANAGER->value);
-        $auditor->update(['email_verified_at' => now(), 'status' => 'active']);
+        if ($roleId === null) {
+            throw new \RuntimeException(
+                "Role {$role->value} was not found. Run RolePermissionSeeder first."
+            );
+        }
 
-        $employee = User::firstOrCreate(
-            ['email' => 'employee@example.com'],
-            ['name' => 'Employee', 'password' => Hash::make('password')]
+        $user = User::firstOrCreate(
+            ['email' => $email],
+            [
+                'name' => $name,
+                'password' => Hash::make('password'),
+                'EmployeeID' => $employeeId,
+                'role_id' => $roleId,
+            ]
         );
-        $employee->assignRole(Roles::EMPLOYEE->value);
-        $employee->update(['email_verified_at' => now(), 'status' => 'active']);
+
+        $user->update([
+            'EmployeeID' => $employeeId,
+            'role_id' => $roleId,
+            'email_verified_at' => now(),
+            'status' => 'active',
+        ]);
+
+        $user->assignRole($role->value);
     }
 }

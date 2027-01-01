@@ -20,11 +20,13 @@ class AssetAssignmentResource extends JsonResource
             'assigned_to_employee_id' => $this->assignedToEmployeeId,
             'from_location_id'       => $this->fromLocationId,
             'to_location_id'         => $this->toLocationId,
+            'department_id'          => $this->departmentId,
             'assignment_date'        => $this->assignmentDate,
             'expected_return_date'   => $this->expectedReturnDate,
             'return_date'            => $this->returnDate,
             'status'                 => $this->status,
             'status_label'           => $this->status ? ucwords(str_replace('_', ' ', $this->status)) : null,
+            'condition'              => $this->condition,
             'notes'                  => $this->notes,
             'created_by_user_id'     => $this->createdByUserId,
             'asset'                  => $this->whenLoaded('asset', fn () => $this->asset ? [
@@ -48,6 +50,11 @@ class AssetAssignmentResource extends JsonResource
                 'id'   => $this->toLocation->id,
                 'name' => $this->toLocation->name,
                 'code' => $this->toLocation->code,
+            ] : null),
+            'department'             => $this->whenLoaded('department', fn () => $this->department ? [
+                'id'          => $this->department->id,
+                'name'        => $this->department->Name,
+                'code'        => $this->department->Code,
             ] : null),
             'created_by'             => $this->whenLoaded('createdBy', fn () => $this->createdBy ? [
                 'id'    => $this->createdBy->id,

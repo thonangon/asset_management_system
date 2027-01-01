@@ -45,6 +45,7 @@ Route::middleware(['auth:sanctum', 'permission:' . Permissions::VIEW_USERS->valu
 Route::middleware(['auth:sanctum', 'permission:' . Permissions::MANAGE_USERS->value])->group(function () {
     Route::get('/permissions', [RoleController::class, 'permissions']);
     Route::post('/users', [UserController::class, 'store']);
+    Route::put('/users/{id}', [UserController::class, 'update']);
     Route::put('/users/{user}/roles', [UserController::class, 'updateRoles']);
     Route::post('/users/{user}/permissions', [UserController::class, 'grantPermission']);
     Route::put('/users/{user}/permissions', [UserController::class, 'syncPermissions']);
