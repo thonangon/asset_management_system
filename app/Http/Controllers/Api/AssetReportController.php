@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Exports\AssetReportExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Reports\AssetReportRequest;
+use App\Models\Department;
+use App\Models\Organization;
 use App\Services\AssetReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
@@ -102,6 +104,22 @@ class AssetReportController extends Controller
             $user = $request->user();
             $user->loadMissing('employee.department.organization');
             $organizationName = $user->employee?->department?->organization?->name ?? '';
+
+            if ($organizationName === '' && $request->filled('department_id')) {
+                $organizationName = Department::query()
+                    ->with('organization')
+                    ->find($request->integer('department_id'))
+                    ?->organization
+                    ?->name ?? '';
+            }
+
+            if ($organizationName === '') {
+                $organizationName = Organization::query()
+                    ->where('is_active', true)
+                    ->value('name')
+                    ?? Organization::query()->value('name')
+                    ?? '';
+            }
 
             if ($request->exportFormat() === 'pdf') {
                 return Pdf::loadView('reports.asset-report-pdf', [

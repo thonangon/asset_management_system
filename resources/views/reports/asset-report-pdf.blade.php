@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <title>Fixed Asset Depreciation Report</title>
+
     <style>
         @page {
             size: A4 landscape;
@@ -118,6 +119,7 @@
 </head>
 <body>
     <h1>{{ $organizationName ?? '' }}</h1>
+
     <h2>Fixed Asset Depreciation Report</h2>
     <div class="metadata">
         Report Date: {{ \Carbon\CarbonImmutable::parse($report['generated_at'] ?? now())->format('d-M-Y') }}

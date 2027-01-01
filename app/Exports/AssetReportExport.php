@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Models\Organization;
 use Carbon\CarbonImmutable;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -54,6 +55,7 @@ class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatti
      */
     public function array(): array
     {
+
         $period = $this->report['period'];
         $reportDate = CarbonImmutable::parse($this->report['generated_at'] ?? now())->format('d-M-Y');
         $rows = [
@@ -67,7 +69,7 @@ class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatti
         foreach ($this->report['groups'] as $group) {
             $totals = $group['totals'];
             $categoryRow = array_fill(0, self::COLUMN_COUNT, null);
-            $categoryRow[0] = 'Type: '.($group['category_name'] ?? 'Uncategorized');
+            $categoryRow[0] = 'Type: ' . ($group['category_name'] ?? 'Uncategorized');
             $categoryRow[12] = (float) $totals['total_accumulated_depreciation'];
             $categoryRow[13] = (float) $totals['current_month_depreciation'];
             $categoryRow[14] = (float) $totals['ending_net_book_value'];
@@ -210,9 +212,9 @@ class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatti
                     $worksheet->mergeCells("A{$rowNumber}:O{$rowNumber}");
                 }
 
-                $worksheet->freezePane('A'.(self::HEADING_ROW + 1));
+                $worksheet->freezePane('A' . (self::HEADING_ROW + 1));
                 $worksheet->getRowDimension(self::HEADING_ROW)->setRowHeight(36);
-                $worksheet->setAutoFilter('A'.self::HEADING_ROW.':O'.$dataEndRow);
+                $worksheet->setAutoFilter('A' . self::HEADING_ROW . ':O' . $dataEndRow);
                 $worksheet->getDelegate()->getPageSetup()
                     ->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)
                     ->setFitToWidth(1)
@@ -226,7 +228,7 @@ class AssetReportExport implements FromArray, ShouldAutoSize, WithColumnFormatti
                     ->setHorizontal(Alignment::HORIZONTAL_LEFT);
 
                 if ($dataEndRow >= self::HEADING_ROW) {
-                    $worksheet->getStyle('A'.self::HEADING_ROW.":O{$dataEndRow}")
+                    $worksheet->getStyle('A' . self::HEADING_ROW . ":O{$dataEndRow}")
                         ->getBorders()->getAllBorders()
                         ->setBorderStyle(Border::BORDER_THIN)
                         ->getColor()->setARGB('FFB7C9D6');

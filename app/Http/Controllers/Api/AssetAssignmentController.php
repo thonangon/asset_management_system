@@ -18,7 +18,7 @@ class AssetAssignmentController extends Controller
     public function index(Request $request): JsonResponse
     {
         try {
-            $query = AssetAssignment::with('asset', 'assignedTo', 'fromLocation', 'toLocation', 'createdBy');
+            $query = AssetAssignment::with('asset', 'assignedTo', 'fromLocation', 'toLocation', 'department', 'createdBy');
 
             if ($request->filled('assetId')) {
                 $query->where('assetId', $request->input('assetId'));
@@ -57,11 +57,12 @@ class AssetAssignmentController extends Controller
             'assetId'              => 'required|integer|exists:assets,id',
             'assignedToEmployeeId' => 'required|integer|exists:employees,id',
             'fromLocationId'       => 'nullable|integer|exists:locations,id',
-            'toLocationId'         => 'nullable|integer|exists:locations,id',
+            'departmentId'         => 'nullable|integer|exists:departments,id',
             'assignmentDate'       => 'required|date',
             'expectedReturnDate'   => 'nullable|date',
             'returnDate'           => 'nullable|date',
             'status'               => 'nullable|string|max:50',
+            'condition'            => 'nullable|in:excellent,good,fair,poor',
             'notes'                => 'nullable|string',
         ]);
 
@@ -76,13 +77,12 @@ class AssetAssignmentController extends Controller
             ]);
 
             $asset = Asset::findOrFail($assignment->assetId);
-            $asset->update(array_filter([
-                'current_location_id' => $assignment->toLocationId,
-                'status'              => AssetStatus::ASSIGNED->value,
-            ], fn ($value) => $value !== null));
+            $asset->update([
+                'status' => AssetStatus::ASSIGNED->value,
+            ]);
 
             return $this->sendResponse([
-                'item'  => new AssetAssignmentResource($assignment->load('asset', 'assignedTo')),
+                'item'  => new AssetAssignmentResource($assignment->load('asset', 'assignedTo', 'department')),
                 'meta'  => [],
                 'links' => [],
             ], 'Asset assignment created successfully.', 201);
@@ -95,7 +95,14 @@ class AssetAssignmentController extends Controller
 
     public function show(AssetAssignment $assetAssignment): JsonResponse
     {
-        $assignment = $assetAssignment->load('asset', 'assignedTo', 'fromLocation', 'toLocation', 'createdBy');
+        $assignment = $assetAssignment->load(
+            'asset',
+            'assignedTo',
+            'fromLocation',
+            'toLocation',
+            'department',
+            'createdBy'
+        );
 
         return $this->sendResponse([
             'item'  => new AssetAssignmentResource($assignment),
@@ -108,10 +115,11 @@ class AssetAssignmentController extends Controller
     {
         $validate = Validator::make($request->all(), [
             'fromLocationId'     => 'nullable|integer|exists:locations,id',
-            'toLocationId'       => 'nullable|integer|exists:locations,id',
+            'departmentId'       => 'nullable|integer|exists:departments,id',
             'expectedReturnDate' => 'nullable|date',
             'returnDate'         => 'nullable|date',
             'status'             => 'nullable|string|max:50',
+            'condition'          => 'nullable|in:excellent,good,fair,poor',
             'notes'              => 'nullable|string',
         ]);
 
@@ -123,7 +131,7 @@ class AssetAssignmentController extends Controller
             $assetAssignment->update($validate->validated());
 
             return $this->sendResponse([
-                'item' => new AssetAssignmentResource($assetAssignment->load('asset', 'assignedTo')),
+                'item' => new AssetAssignmentResource($assetAssignment->load('asset', 'assignedTo', 'department')),
             ], 'Asset assignment updated successfully.');
         } catch (QueryException $e) {
             return $this->sendError('Database error: Could not update asset assignment.', [], 422);

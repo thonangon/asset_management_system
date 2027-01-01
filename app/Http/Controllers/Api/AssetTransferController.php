@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Enums\AssetTransferStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AssetTransferResource;
+use App\Models\Asset;
+use App\Models\AssetAssignment;
 use App\Models\AssetTransfer;
 use Exception;
 use Illuminate\Database\QueryException;
@@ -71,9 +73,7 @@ class AssetTransferController extends Controller
     {
         $validate = Validator::make($request->all(), [
             'assetId'        => 'required|integer|exists:assets,id',
-            'fromLocationId' => 'nullable|integer|exists:locations,id',
             'toLocationId'   => 'nullable|required_without_all:toEmployeeId|integer|exists:locations,id',
-            'fromEmployeeId' => 'nullable|integer|exists:employees,id',
             'toEmployeeId'   => 'nullable|required_without_all:toLocationId|integer|exists:employees,id',
             'TransferDate'   => 'required|date',
             'Reason'         => 'nullable|string|max:255',
@@ -86,15 +86,25 @@ class AssetTransferController extends Controller
 
         try {
             $data = $validate->validated();
+            $asset = Asset::findOrFail($data['assetId']);
+            $source = $this->sourceFromAssignment($asset);
 
             $transfer = AssetTransfer::create([
                 ...$data,
+                'fromLocationId' => $source['fromLocationId'],
+                'fromEmployeeId' => $source['fromEmployeeId'],
                 'Status'         => $data['Status'] ?? AssetTransferStatus::PENDING->value,
                 'CreatedByUserID' => $request->user()->id,
             ]);
 
             return $this->sendResponse([
-                'item'  => new AssetTransferResource($transfer->load('asset', 'toLocation', 'toEmployee')),
+                'item'  => new AssetTransferResource($transfer->load(
+                    'asset',
+                    'fromLocation',
+                    'toLocation',
+                    'fromEmployee',
+                    'toEmployee'
+                )),
                 'meta'  => [],
                 'links' => [],
             ], 'Asset transfer created successfully.', 201);
@@ -126,9 +136,8 @@ class AssetTransferController extends Controller
     public function update(Request $request, AssetTransfer $assetTransfer): JsonResponse
     {
         $validate = Validator::make($request->all(), [
-            'fromLocationId' => 'nullable|integer|exists:locations,id',
+            'assetId'        => 'nullable|integer|exists:assets,id',
             'toLocationId'   => 'nullable|integer|exists:locations,id',
-            'fromEmployeeId' => 'nullable|integer|exists:employees,id',
             'toEmployeeId'   => 'nullable|integer|exists:employees,id',
             'TransferDate'   => 'nullable|date',
             'Reason'         => 'nullable|string|max:255',
@@ -140,10 +149,25 @@ class AssetTransferController extends Controller
         }
 
         try {
-            $assetTransfer->update($validate->validated());
+            $data = $validate->validated();
+            $assetId = $data['assetId'] ?? $assetTransfer->assetId;
+            $asset = Asset::findOrFail($assetId);
+            $source = $this->sourceFromAssignment($asset);
+
+            $assetTransfer->update([
+                ...$data,
+                'fromLocationId' => $source['fromLocationId'],
+                'fromEmployeeId' => $source['fromEmployeeId'],
+            ]);
 
             return $this->sendResponse([
-                'item' => new AssetTransferResource($assetTransfer->load('asset', 'toLocation', 'toEmployee')),
+                'item' => new AssetTransferResource($assetTransfer->load(
+                    'asset',
+                    'fromLocation',
+                    'toLocation',
+                    'fromEmployee',
+                    'toEmployee'
+                )),
             ], 'Asset transfer updated successfully.');
         } catch (QueryException $e) {
             return $this->sendError('Database error: Could not update asset transfer.', [], 422);
@@ -161,5 +185,19 @@ class AssetTransferController extends Controller
         } catch (Exception $e) {
             return $this->sendError('Delete operation failed.', [], 500);
         }
+    }
+
+    private function sourceFromAssignment(Asset $asset): array
+    {
+        $assignment = AssetAssignment::where('assetId', $asset->id)
+            ->whereNotNull('assignedToEmployeeId')
+            ->latest('assignmentDate')
+            ->first();
+           
+
+        return [
+            'fromLocationId' => $assignment?->fromLocationId ?? $asset->current_location_id,
+            'fromEmployeeId' => $assignment?->assignedToEmployeeId,
+        ];
     }
 }
